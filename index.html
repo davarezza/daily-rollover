@@ -114,21 +114,21 @@
                 <div class="card p-5 flex flex-col justify-between">
                     <div>
                         <div class="flex items-center justify-between mb-2">
-                            <span class="card-label">Budget Mingguan</span>
+                            <span class="card-label">Batas Pengeluaran Mingguan</span>
                             <i data-feather="calendar" class="w-4 h-4 text-slate-400"></i>
                         </div>
                         <div id="val-weekly-budget" class="text-2xl font-bold text-slate-900">Rp 0</div>
                     </div>
-                    <div class="card-foot card-row">
-                        <span>Terpakai minggu ini</span>
-                        <strong id="val-weekly-spent">Rp 0</strong>
+                    <div class="card-foot">
+                        <div class="card-row"><span>Terpakai minggu ini</span><strong id="val-weekly-spent">Rp 0</strong></div>
+                        <div id="row-incidental" class="card-row" hidden><span>Termasuk non-harian</span><strong id="val-weekly-incidental">Rp 0</strong></div>
                     </div>
                 </div>
 
                 <div class="card p-5 flex flex-col justify-between">
                     <div>
                         <div class="flex items-center justify-between mb-2">
-                            <span class="card-label">Sisa Budget Mingguan</span>
+                            <span class="card-label">Sisa Batas Mingguan</span>
                             <span id="badge-weekly-status"></span>
                         </div>
                         <div id="val-weekly-remaining" class="text-2xl font-bold">Rp 0</div>
@@ -176,18 +176,34 @@
                         </div>
                         <div id="val-carry-over" class="text-2xl font-bold">Rp 0</div>
                     </div>
-                    <div class="card-foot">Hemat/defisit hari kerja sebelumnya di minggu ini. Sudah ditambahkan ke Sisa Hari Ini dan tetap dibatasi Sisa Budget Mingguan.</div>
+                    <div class="card-foot">Hemat/defisit hari kerja sebelumnya di minggu ini. Sudah ditambahkan ke Sisa Hari Ini dan tetap dibatasi Sisa Batas Mingguan.</div>
                 </div>
 
                 <div class="card p-5 flex flex-col justify-between">
                     <div>
                         <div class="flex items-center justify-between mb-2">
-                            <span class="card-label">Carry-Over Minggu Lalu</span>
+                            <span class="card-label">Akumulasi Tabungan</span>
                             <i data-feather="archive" class="w-4 h-4 text-slate-400"></i>
                         </div>
-                        <div id="val-weekly-carry-over" class="text-2xl font-bold">Rp 0</div>
+                        <div id="val-savings-carry-over" class="text-2xl font-bold">Rp 0</div>
                     </div>
-                    <div class="card-foot">Akumulasi hemat/defisit minggu-minggu sebelumnya, terpisah dari budget minggu ini.</div>
+                    <div class="card-foot">Selisih bersih uang saku dikurangi pengeluaran dari minggu-minggu sebelumnya, terpisah dari minggu ini.</div>
+                </div>
+
+                <div class="card card-wide p-5 sm:col-span-2 lg:col-span-3">
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="card-label">Proyeksi Tabungan Minggu Ini</span>
+                            <span id="badge-savings-status"></span>
+                        </div>
+                        <div id="val-savings-projection" class="text-2xl font-bold">Rp 0</div>
+                        <p id="txt-savings-status" class="text-xs text-slate-500 mt-1"></p>
+                    </div>
+                    <div class="card-foot">
+                        <div class="card-row"><span>Uang saku mingguan</span><strong id="val-weekly-allowance">Rp 0</strong></div>
+                        <div class="card-row"><span>Terpakai minggu ini</span><strong id="formula-savings-spent">− Rp 0</strong></div>
+                        <div class="card-row"><span>Target tabungan</span><strong id="val-savings-target">Rp 0</strong></div>
+                    </div>
                 </div>
             </section>
 
@@ -290,6 +306,11 @@
                         </ul>
                         <div id="chart-trend"></div>
                     </article>
+                    <article class="card p-5 lg:col-span-2">
+                        <h2 class="viz-title">Pengeluaran Non-Harian</h2>
+                        <p id="sub-incidental" class="viz-sub"></p>
+                        <div id="chart-incidental"></div>
+                    </article>
                 </section>
             </div>
         </main>
@@ -325,6 +346,14 @@
                         <label for="tx-date" class="field-label">Tanggal</label>
                         <input type="date" id="tx-date" required class="input">
                     </div>
+                </div>
+                <div>
+                    <span class="field-label">Tipe Pengeluaran</span>
+                    <div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Tipe pengeluaran">
+                        <label class="day-toggle"><input type="radio" name="type" value="daily" checked><span>Harian</span></label>
+                        <label class="day-toggle"><input type="radio" name="type" value="weekly"><span>Non-Harian</span></label>
+                    </div>
+                    <p class="text-xs text-slate-500 mt-1.5">Non-harian (potong rambut, pulsa, dll) dibagi rata ke semua hari kerja minggu itu, sehingga jatah harian ikut turun.</p>
                 </div>
                 <label id="save-template-row" class="flex items-center gap-2 text-sm text-slate-600">
                     <input type="checkbox" id="tx-save-template" class="rounded">
@@ -365,6 +394,14 @@
                         </div>
                     </div>
                 </div>
+                <div>
+                    <span class="field-label">Tipe Pengeluaran</span>
+                    <div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Tipe pengeluaran">
+                        <label class="day-toggle"><input type="radio" name="type" value="daily" checked><span>Harian</span></label>
+                        <label class="day-toggle"><input type="radio" name="type" value="weekly"><span>Non-Harian</span></label>
+                    </div>
+                    <p class="text-xs text-slate-500 mt-1.5">Non-harian (potong rambut, pulsa, dll) dibagi rata ke semua hari kerja minggu itu, sehingga jatah harian ikut turun.</p>
+                </div>
                 <div class="pt-3 flex justify-end gap-3 border-t border-slate-100">
                     <button type="button" id="btn-delete-template" class="btn text-rose-600 hover:bg-rose-50 mr-auto">Hapus</button>
                     <button type="button" data-close class="btn btn-outline">Batal</button>
@@ -384,8 +421,13 @@
             </div>
             <form id="form-settings" class="p-5 space-y-4">
                 <div>
-                    <label for="set-weekly-budget" class="field-label">Budget Mingguan (Rp)</label>
+                    <label for="set-weekly-allowance" class="field-label">Uang Saku Mingguan (Rp)</label>
+                    <input type="number" id="set-weekly-allowance" min="0" required class="input">
+                </div>
+                <div>
+                    <label for="set-weekly-budget" class="field-label">Batas Pengeluaran Mingguan (Rp)</label>
                     <input type="number" id="set-weekly-budget" min="0" required class="input">
+                    <p id="settings-savings" class="text-xs font-medium mt-2"></p>
                 </div>
                 <div>
                     <span class="field-label">Hari Kerja</span>
@@ -396,7 +438,7 @@
                         <button type="button" data-preset="0,1,2,3,4,5,6" class="btn btn-outline btn-sm">Setiap hari</button>
                     </div>
                     <p id="settings-hint" class="text-xs font-medium text-slate-700 mt-2"></p>
-                    <p class="text-xs text-slate-500 mt-0.5">Budget dibagi rata ke hari yang dipilih. Hari lainnya libur budget.</p>
+                    <p class="text-xs text-slate-500 mt-0.5">Batas pengeluaran dibagi rata ke hari yang dipilih. Hari lainnya libur budget.</p>
                 </div>
                 <div class="pt-3 flex justify-end gap-3 border-t border-slate-100">
                     <button type="button" data-close class="btn btn-outline">Batal</button>

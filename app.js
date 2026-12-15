@@ -17,9 +17,9 @@ import {
     deleteDoc,
     onSnapshot
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
-import { DEFAULT_WORKDAYS, addDays, calculateMetrics, getWeekRange, normalizeWorkdays, parseDate, sumAmount, toDateStr } from "./budget.js";
-import { compareWeeks, getCategoryTotals, getDailySeries, getWeeklyTotals } from "./analytics.js";
-import { columnChartHtml, comparisonHtml, rankedBarsHtml, tableHtml } from "./charts.js";
+import { DEFAULT_ALLOWANCE, DEFAULT_BUDGET, DEFAULT_WORKDAYS, addDays, calculateMetrics, getWeekRange, isDaily, parseDate, resolveSettings, sumAmount, toDateStr } from "./budget.js";
+import { compareWeeks, getCategoryTotals, getDailySeries, getIncidentalInsight, getWeeklyTotals } from "./analytics.js";
+import { columnChartHtml, comparisonHtml, incidentalHtml, rankedBarsHtml, tableHtml } from "./charts.js";
 import { escapeHtml, formatDate, formatIDR, formatSigned } from "./format.js";
 
 const firebaseConfig = {
@@ -46,7 +46,6 @@ const createDb = () => {
 };
 const db = createDb();
 
-const DEFAULT_BUDGET = 700000;
 const CATEGORIES = ['Makanan & Minuman', 'Transportasi', 'Belanja', 'Tagihan', 'Hiburan', 'Lainnya'];
 const DAY_LABELS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
 const BADGE_CLASS = 'px-2 py-0.5 text-xs font-semibold rounded-full';
@@ -92,6 +91,7 @@ const AUTH_ERRORS = {
 const state = {
     user: null,
     weeklyBudget: DEFAULT_BUDGET,
+    weeklyAllowance: DEFAULT_ALLOWANCE,
     workdays: DEFAULT_WORKDAYS,
     transactions: [],
     templates: [],
@@ -119,8 +119,9 @@ const transactionRef = (id) => doc(db, 'users', state.user.uid, 'transactions', 
 const templateRef = (id) => doc(db, 'users', state.user.uid, 'templates', id);
 const settingsRef = (uid) => doc(db, 'users', uid, 'settings', 'user_settings');
 
-const toTransactionData = ({ title, amount, category, date }) => ({ title, amount, category, date });
-const toTemplateData = ({ title, amount, category }) => ({ title, amount, category });
+const toType = (type) => (type === 'weekly' ? 'weekly' : 'daily');
+const toTransactionData = ({ title, amount, category, date, type }) => ({ title, amount, category, date, type: toType(type) });
+const toTemplateData = ({ title, amount, category, type }) => ({ title, amount, category, type: toType(type) });
 const dayIndex = (dateStr) => (parseDate(dateStr).getDay() + 6) % 7;
 
 const readStorage = (key) => {
@@ -199,8 +200,34 @@ const renderTodayBanner = (metrics) => {
     }).join('');
 };
 
+const getSavingsStatus = ({ budgetOverrun, savingsProjection, weeklySavingsTarget, weeklyRemaining }) => {
+    if (savingsProjection < 0) {
+        return { tone: { ...TONES.over, label: 'Uang Saku Habis' }, text: 'Pengeluaran melebihi uang saku, tabungan minggu ini defisit.' };
+    }
+    if (budgetOverrun > 0) {
+        return {
+            tone: { ...TONES.over, label: 'Offside' },
+            text: `Melewati batas ${formatIDR(budgetOverrun)} dan memotong tabungan dari target ${formatIDR(weeklySavingsTarget)}.`
+        };
+    }
+    return {
+        tone: { ...TONES.safe, label: 'Sesuai Target' },
+        text: `Target ${formatIDR(weeklySavingsTarget)} + sisa batas ${formatIDR(weeklyRemaining)} yang belum terpakai.`
+    };
+};
+
+const renderSavings = (metrics) => {
+    const { tone, text } = getSavingsStatus(metrics);
+    setAmount(el.valSavingsProjection, metrics.savingsProjection, 'text-emerald-600');
+    setBadge(el.badgeSavingsStatus, tone);
+    el.txtSavingsStatus.textContent = text;
+    el.valWeeklyAllowance.textContent = formatIDR(metrics.weeklyAllowance);
+    el.formulaSavingsSpent.textContent = `− ${formatIDR(metrics.weeklySpent)}`;
+    el.valSavingsTarget.textContent = formatIDR(metrics.weeklySavingsTarget);
+};
+
 const renderDashboard = () => {
-    const metrics = calculateMetrics(state.transactions, state.weeklyBudget, state.workdays);
+    const metrics = calculateMetrics(state.transactions, state, state.workdays);
     const weeklyTone = getTone(metrics.weeklySpent, metrics.weeklyBudget);
     const dailyTone = getTone(metrics.dailySpent, metrics.dailyLimit);
     const weeklyPercent = metrics.weeklyBudget > 0
@@ -212,6 +239,8 @@ const renderDashboard = () => {
 
     el.valWeeklyBudget.textContent = formatIDR(metrics.weeklyBudget);
     el.valWeeklySpent.textContent = formatIDR(metrics.weeklySpent);
+    el.rowIncidental.hidden = !metrics.weeklyIncidental;
+    el.valWeeklyIncidental.textContent = formatIDR(metrics.weeklyIncidental);
     setAmount(el.valWeeklyRemaining, metrics.weeklyRemaining, 'text-emerald-600');
     setBadge(el.badgeWeeklyStatus, weeklyTone);
     el.barWeeklyProgress.style.width = `${weeklyPercent}%`;
@@ -219,8 +248,11 @@ const renderDashboard = () => {
     el.valSpendLimit.textContent = metrics.isWorkday ? formatIDR(Math.max(metrics.spendLimit, 0)) : 'Libur budget';
 
     el.valDailyTarget.textContent = formatIDR(metrics.dailyTarget);
+    const poolLabel = metrics.weeklyIncidental
+        ? `(${formatIDR(metrics.weeklyBudget)} − ${formatIDR(metrics.weeklyIncidental)} non-harian)`
+        : formatIDR(metrics.weeklyBudget);
     el.txtDailyTargetNote.textContent = metrics.isWorkday
-        ? `Budget mingguan ÷ ${metrics.workdays.length} hari kerja`
+        ? `${poolLabel} ÷ ${metrics.workdays.length} hari kerja`
         : 'Hari ini libur budget, tidak ada jatah harian';
 
     setAmount(el.valDailyRemaining, metrics.dailyRemaining, 'text-emerald-600');
@@ -230,13 +262,15 @@ const renderDashboard = () => {
     el.formulaSpent.textContent = `− ${formatIDR(metrics.dailySpent)} (${dailyPercent}%)`;
 
     setAmount(el.valCarryOver, metrics.dailyCarryOver, 'text-indigo-600');
-    setAmount(el.valWeeklyCarryOver, metrics.weeklyCarryOver, 'text-indigo-600');
+    setAmount(el.valSavingsCarryOver, metrics.savingsCarryOver, 'text-indigo-600');
+    renderSavings(metrics);
 };
 
 const describeDay = (day) => {
-    if (day.target === 0) return 'Hari libur budget';
     const over = day.spent - day.target;
-    return over > 0 ? `Target ${formatIDR(day.target)} · lebih ${formatIDR(over)}` : `Target ${formatIDR(day.target)}`;
+    const base = day.target === 0 ? 'Hari libur budget'
+        : over > 0 ? `Target ${formatIDR(day.target)} · lebih ${formatIDR(over)}` : `Target ${formatIDR(day.target)}`;
+    return day.incidental ? `${base} · +${formatIDR(day.incidental)} non-harian` : base;
 };
 
 const withAria = (item) => ({ ...item, aria: `${item.tip.title}: ${item.tip.value}. ${item.tip.note}` });
@@ -300,6 +334,12 @@ const renderAnalysis = () => {
         }),
         ['Minggu', 'Pengeluaran', 'Budget']
     );
+
+    const incidental = getIncidentalInsight(state.transactions, state.weeklyBudget, state.workdays, now);
+    el.subIncidental.textContent = incidental.items.length
+        ? `Minggu ini · ${incidental.items.length} transaksi · total ${formatIDR(incidental.total)}`
+        : 'Minggu ini · belum ada transaksi';
+    el.chartIncidental.innerHTML = incidentalHtml(incidental);
 };
 
 const resolveWeek = (selection) => {
@@ -343,6 +383,7 @@ const transactionRow = (tx) => `
             <div class="min-w-0">
                 <p class="text-sm font-semibold text-slate-900 truncate">${escapeHtml(tx.title)}</p>
                 <span class="inline-block bg-slate-100 px-2 py-0.5 rounded text-xs text-slate-600 font-medium mt-0.5">${escapeHtml(tx.category)}</span>
+                ${isDaily(tx) ? '' : '<span class="inline-block bg-amber-100 text-amber-800 px-2 py-0.5 rounded text-xs font-medium mt-0.5 ml-1">Non-Harian</span>'}
             </div>
         </div>
         <div class="flex items-center space-x-3 shrink-0 ml-3">
@@ -358,11 +399,19 @@ const transactionRow = (tx) => `
         </div>
     </div>`;
 
+const dayTotals = (transactions) => {
+    const total = sumAmount(transactions);
+    const daily = sumAmount(transactions.filter(isDaily));
+    return total === daily
+        ? `Total: ${formatIDR(total)}`
+        : `Harian ${formatIDR(daily)} · Non-harian ${formatIDR(total - daily)}`;
+};
+
 const dayGroup = (date, transactions) => `
     <div>
         <div class="bg-slate-100/70 px-4 sm:px-5 py-2 flex items-center justify-between border-y border-slate-200/60">
             <span class="text-xs font-bold text-slate-700 tracking-wide">${formatDate(date, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</span>
-            <span class="text-xs font-semibold text-slate-500">Total: ${formatIDR(sumAmount(transactions))}</span>
+            <span class="text-xs font-semibold text-slate-500 text-right">${dayTotals(transactions)}</span>
         </div>
         <div class="divide-y divide-slate-100">${transactions.map(transactionRow).join('')}</div>
     </div>`;
@@ -397,6 +446,7 @@ const templateChip = (template) => `
     <div class="template-chip">
         <button type="button" data-action="use-template" data-id="${escapeHtml(template.id)}" title="${escapeHtml(template.category)}" class="template-use">
             <span class="font-semibold">${escapeHtml(template.title)}</span>
+            ${template.type === 'weekly' ? '<span class="rounded bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800">Non-Harian</span>' : ''}
             <span class="template-amount">${formatIDR(template.amount)}</span>
         </button>
         <button type="button" data-action="edit-template" data-id="${escapeHtml(template.id)}" aria-label="Edit template ${escapeHtml(template.title)}" class="template-edit">
@@ -462,9 +512,7 @@ const subscribeToUserData = (uid) => {
             renderTemplates();
         }, onError),
         onSnapshot(settingsRef(uid), (snapshot) => {
-            const settings = snapshot.data();
-            state.weeklyBudget = settings?.weeklyBudget ?? DEFAULT_BUDGET;
-            state.workdays = normalizeWorkdays(settings?.workdays);
+            Object.assign(state, resolveSettings(snapshot.data()));
             render();
         }, onError)
     ];
@@ -513,6 +561,7 @@ const openTransactionModal = (tx) => {
     el.txAmount.value = tx?.amount ?? '';
     el.txCategory.value = tx?.category ?? CATEGORIES[0];
     el.txDate.value = tx?.date ?? toDateStr(new Date());
+    el.formTransaction.elements.type.value = toType(tx?.type);
     el.modalTitle.textContent = tx ? 'Edit Transaksi' : 'Tambah Transaksi';
     el.txSaveTemplate.checked = false;
     el.saveTemplateRow.hidden = Boolean(tx);
@@ -524,6 +573,7 @@ const openTemplateModal = (template) => {
     el.templateTitle.value = template?.title ?? '';
     el.templateAmount.value = template?.amount ?? '';
     el.templateCategory.value = template?.category ?? CATEGORIES[0];
+    el.formTemplate.elements.type.value = toType(template?.type);
     el.templateModalTitle.textContent = template ? 'Edit Template' : 'Template Baru';
     el.btnDeleteTemplate.hidden = !template;
     openModal(el.modalTemplate);
@@ -567,9 +617,14 @@ const setSelectedWorkdays = (workdays) => {
 
 const renderSettingsHint = () => {
     const count = getSelectedWorkdays().length;
+    const savings = Number(el.setWeeklyAllowance.value) - Number(el.setWeeklyBudget.value);
     el.settingsHint.textContent = count
         ? `${formatIDR(Math.round(Number(el.setWeeklyBudget.value) / count))} per hari kerja (${count} hari)`
         : 'Pilih minimal satu hari kerja';
+    el.settingsSavings.textContent = savings < 0
+        ? 'Batas pengeluaran melebihi uang saku'
+        : `Target tabungan mingguan: ${formatIDR(savings)}`;
+    el.settingsSavings.className = `text-xs font-medium mt-2 ${savings < 0 ? 'text-rose-600' : 'text-emerald-700'}`;
 };
 
 onAuthStateChanged(auth, (user) => {
@@ -577,7 +632,7 @@ onAuthStateChanged(auth, (user) => {
     unsubscribers.forEach((unsubscribe) => unsubscribe());
     unsubscribers = user ? subscribeToUserData(user.uid) : [];
     if (!user) {
-        Object.assign(state, { transactions: [], templates: [], weeklyBudget: DEFAULT_BUDGET, workdays: DEFAULT_WORKDAYS });
+        Object.assign(state, { transactions: [], templates: [], ...resolveSettings() });
     }
     el.authContainer.classList.toggle('hidden', Boolean(user));
     el.appWrapper.classList.toggle('hidden', !user);
@@ -622,7 +677,8 @@ el.formTransaction.addEventListener('submit', (event) => {
         title: el.txTitle.value.trim(),
         amount: Number(el.txAmount.value),
         category: el.txCategory.value,
-        date: el.txDate.value
+        date: el.txDate.value,
+        type: el.formTransaction.elements.type.value
     };
 
     commit(setDoc(transactionRef(id), data), 'Gagal menyimpan transaksi');
@@ -637,7 +693,8 @@ el.formTemplate.addEventListener('submit', (event) => {
     const template = {
         title: el.templateTitle.value.trim(),
         amount: Number(el.templateAmount.value),
-        category: el.templateCategory.value
+        category: el.templateCategory.value,
+        type: el.formTemplate.elements.type.value
     };
 
     commit(setDoc(templateRef(el.templateId.value || Date.now().toString()), template), 'Gagal menyimpan template');
@@ -648,11 +705,13 @@ el.formTemplate.addEventListener('submit', (event) => {
 el.formSettings.addEventListener('submit', (event) => {
     event.preventDefault();
     const weeklyBudget = Number(el.setWeeklyBudget.value);
+    const weeklyAllowance = Number(el.setWeeklyAllowance.value);
     const workdays = getSelectedWorkdays();
-    if (!Number.isFinite(weeklyBudget) || weeklyBudget < 0) return;
+    if (![weeklyBudget, weeklyAllowance].every((value) => Number.isFinite(value) && value >= 0)) return;
+    if (weeklyBudget > weeklyAllowance) return showToast('Batas pengeluaran tidak boleh melebihi uang saku', 'error');
     if (!workdays.length) return showToast('Pilih minimal satu hari kerja', 'error');
 
-    commit(setDoc(settingsRef(state.user.uid), { weeklyBudget, workdays }), 'Gagal menyimpan pengaturan');
+    commit(setDoc(settingsRef(state.user.uid), { weeklyAllowance, weeklyBudget, workdays }), 'Gagal menyimpan pengaturan');
     closeModal(el.modalSettings);
     showToast('Pengaturan disimpan');
 });
@@ -682,6 +741,7 @@ el.templateList.addEventListener('click', (event) => {
 });
 
 el.btnOpenSettings.addEventListener('click', () => {
+    el.setWeeklyAllowance.value = state.weeklyAllowance;
     el.setWeeklyBudget.value = state.weeklyBudget;
     setSelectedWorkdays(state.workdays);
     renderSettingsHint();

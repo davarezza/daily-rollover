@@ -1,4 +1,4 @@
-const CACHE = 'daily-rollover-v1';
+const CACHE = 'daily-rollover-v5';
 const SHELL = [
     './',
     'index.html',

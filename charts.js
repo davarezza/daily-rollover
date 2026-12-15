@@ -1,4 +1,4 @@
-import { escapeHtml, formatCompact, formatIDR } from './format.js';
+import { escapeHtml, formatCompact, formatDate, formatIDR } from './format.js';
 
 const niceCeil = (value) => {
     if (value <= 0) return 1000;
@@ -112,3 +112,15 @@ export const comparisonHtml = (comparison, periodLabel) => {
             </div>` : ''}
         <p class="viz-note">Total minggu lalu penuh: ${escapeHtml(formatIDR(comparison.previousFull))}</p>`;
 };
+
+export const incidentalHtml = ({ items, tip }) => `
+    ${items.length ? `
+        <ul class="insight-list">
+            ${items.map((tx) => `
+                <li>
+                    <span class="insight-date">${escapeHtml(formatDate(tx.date, { weekday: 'short', day: 'numeric', month: 'short' }))}</span>
+                    <span class="insight-main">${escapeHtml(tx.title)}<small>${escapeHtml(tx.category)}</small></span>
+                    <strong>${escapeHtml(formatIDR(tx.amount))}</strong>
+                </li>`).join('')}
+        </ul>` : ''}
+    <p class="insight-tip"><i data-feather="info" class="w-4 h-4"></i><span>${escapeHtml(tip)}</span></p>`;
