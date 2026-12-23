@@ -31,6 +31,13 @@ export const sumAmount = (transactions) => transactions.reduce((total, tx) => to
 
 export const isDaily = (tx) => tx.type !== 'weekly';
 
+export const INCIDENTAL_CAP_RATIO = 0.3;
+
+export const splitIncidental = (weeklyBudget, incidental) => {
+    const absorbed = Math.min(incidental, Math.round(weeklyBudget * INCIDENTAL_CAP_RATIO));
+    return { absorbed, fromSavings: incidental - absorbed };
+};
+
 export const resolveSettings = (raw) => {
     const weeklyBudget = Number.isFinite(raw?.weeklyBudget) ? raw.weeklyBudget : DEFAULT_BUDGET;
     const weeklyAllowance = Number.isFinite(raw?.weeklyAllowance) ? raw.weeklyAllowance : Math.max(DEFAULT_ALLOWANCE, weeklyBudget);
@@ -57,9 +64,11 @@ export const calculateMetrics = (transactions, { weeklyBudget, weeklyAllowance }
     const dailyTransactions = weekTransactions.filter(isDaily);
     const weeklySpent = sumAmount(weekTransactions);
     const weeklyIncidental = weeklySpent - sumAmount(dailyTransactions);
-    const dailyPool = Math.max(weeklyBudget - weeklyIncidental, 0);
+    const { absorbed: incidentalAbsorbed, fromSavings: incidentalFromSavings } = splitIncidental(weeklyBudget, weeklyIncidental);
+    const dailyPool = weeklyBudget - incidentalAbsorbed;
     const baseDaily = Math.round(dailyPool / workdays.length);
-    const weeklyRemaining = weeklyBudget - weeklySpent;
+    const weeklyCounted = sumAmount(dailyTransactions) + incidentalAbsorbed;
+    const weeklyRemaining = weeklyBudget - weeklyCounted;
     const pastWeeks = countPastWeeks(pastTransactions, start);
     const dailySpent = sumAmount(dailyTransactions.filter((tx) => tx.date === today));
     const dailyCarryOver = passedWorkdays.length * baseDaily
@@ -77,12 +86,15 @@ export const calculateMetrics = (transactions, { weeklyBudget, weeklyAllowance }
         weeklyBudget,
         weeklyAllowance,
         weeklySpent,
+        weeklyCounted,
         weeklyIncidental,
+        incidentalAbsorbed,
+        incidentalFromSavings,
         dailyPool,
         weeklyRemaining,
         weeklySavingsTarget: weeklyAllowance - weeklyBudget,
         savingsProjection: weeklyAllowance - weeklySpent,
-        budgetOverrun: Math.max(weeklySpent - weeklyBudget, 0),
+        budgetOverrun: Math.max(weeklyCounted - weeklyBudget, 0),
         savingsCarryOver: pastWeeks * weeklyAllowance - sumAmount(pastTransactions),
         dailyTarget,
         dailyCarryOver,

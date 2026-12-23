@@ -122,6 +122,7 @@
                     <div class="card-foot">
                         <div class="card-row"><span>Terpakai minggu ini</span><strong id="val-weekly-spent">Rp 0</strong></div>
                         <div id="row-incidental" class="card-row" hidden><span>Termasuk non-harian</span><strong id="val-weekly-incidental">Rp 0</strong></div>
+                        <div id="row-from-savings" class="card-row" hidden><span>Diambil dari tabungan</span><strong id="val-from-savings">Rp 0</strong></div>
                     </div>
                 </div>
 
@@ -222,6 +223,19 @@
                     </div>
                     <div id="template-list" class="flex flex-wrap gap-2"></div>
                     <p id="template-empty" class="text-xs text-slate-500">Belum ada template. Buat satu untuk pengeluaran yang sering dicatat, atau centang "Simpan sebagai template" saat menambah transaksi.</p>
+                </section>
+
+                <section class="card p-4">
+                    <h2 class="card-label flex items-center gap-1.5 mb-3">
+                        <i data-feather="edit-3" class="w-4 h-4"></i>
+                        <span>Teks Singkat untuk Pengeluaran</span>
+                    </h2>
+                    <form id="form-quick" class="flex gap-2" autocomplete="off">
+                        <input type="text" id="quick-text" maxlength="120" aria-label="Teks singkat pengeluaran" aria-describedby="quick-preview" placeholder="nasi goreng 12rb tanggal 11" class="input min-w-0 flex-1">
+                        <button type="submit" class="btn btn-primary px-4 shrink-0">Catat</button>
+                    </form>
+                    <div id="quick-preview" class="quick-preview" aria-live="polite"></div>
+                    <p class="text-xs text-slate-500 mt-2">Tulis nama, nominal, dan tanggal (opsional). Contoh: "kopi 15rb kemarin", "bensin 25.000 tgl 11 des", "pulsa 50k non harian". Kategori ditebak dari riwayatmu.</p>
                 </section>
 
                 <section class="card flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-4">
@@ -353,7 +367,7 @@
                         <label class="day-toggle"><input type="radio" name="type" value="daily" checked><span>Harian</span></label>
                         <label class="day-toggle"><input type="radio" name="type" value="weekly"><span>Non-Harian</span></label>
                     </div>
-                    <p class="text-xs text-slate-500 mt-1.5">Non-harian (potong rambut, pulsa, dll) dibagi rata ke semua hari kerja minggu itu, sehingga jatah harian ikut turun.</p>
+                    <p class="text-xs text-slate-500 mt-1.5">Non-harian (potong rambut, pulsa, dll) dibagi rata ke semua hari kerja minggu itu. Bila terlalu besar, sisanya diambil dari tabungan.</p>
                 </div>
                 <label id="save-template-row" class="flex items-center gap-2 text-sm text-slate-600">
                     <input type="checkbox" id="tx-save-template" class="rounded">
@@ -400,7 +414,7 @@
                         <label class="day-toggle"><input type="radio" name="type" value="daily" checked><span>Harian</span></label>
                         <label class="day-toggle"><input type="radio" name="type" value="weekly"><span>Non-Harian</span></label>
                     </div>
-                    <p class="text-xs text-slate-500 mt-1.5">Non-harian (potong rambut, pulsa, dll) dibagi rata ke semua hari kerja minggu itu, sehingga jatah harian ikut turun.</p>
+                    <p class="text-xs text-slate-500 mt-1.5">Non-harian (potong rambut, pulsa, dll) dibagi rata ke semua hari kerja minggu itu. Bila terlalu besar, sisanya diambil dari tabungan.</p>
                 </div>
                 <div class="pt-3 flex justify-end gap-3 border-t border-slate-100">
                     <button type="button" id="btn-delete-template" class="btn text-rose-600 hover:bg-rose-50 mr-auto">Hapus</button>

@@ -1,4 +1,4 @@
-const CACHE = 'daily-rollover-v5';
+const CACHE = 'daily-rollover-v7';
 const SHELL = [
     './',
     'index.html',
@@ -8,6 +8,7 @@ const SHELL = [
     'analytics.js',
     'charts.js',
     'format.js',
+    'quickadd.js',
     'manifest.webmanifest',
     'icons/icon-192.png',
     'icons/icon-512.png'

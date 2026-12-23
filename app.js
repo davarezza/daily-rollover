@@ -21,6 +21,7 @@ import { DEFAULT_ALLOWANCE, DEFAULT_BUDGET, DEFAULT_WORKDAYS, addDays, calculate
 import { compareWeeks, getCategoryTotals, getDailySeries, getIncidentalInsight, getWeeklyTotals } from "./analytics.js";
 import { columnChartHtml, comparisonHtml, incidentalHtml, rankedBarsHtml, tableHtml } from "./charts.js";
 import { escapeHtml, formatDate, formatIDR, formatSigned } from "./format.js";
+import { parseQuickText } from "./quickadd.js";
 
 const firebaseConfig = {
     apiKey: "AIzaSyDRned2SdcBCoH0Yx-CWW1PMrmQskM8Jp8",
@@ -48,7 +49,7 @@ const db = createDb();
 
 const CATEGORIES = ['Makanan & Minuman', 'Transportasi', 'Belanja', 'Tagihan', 'Hiburan', 'Lainnya'];
 const DAY_LABELS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
-const BADGE_CLASS = 'px-2 py-0.5 text-xs font-semibold rounded-full';
+const BADGE_CLASS = 'px-2 py-0.5 text-xs font-semibold rounded-full whitespace-nowrap shrink-0';
 const INSTALL_DISMISSED_KEY = 'install-dismissed';
 
 const TONES = {
@@ -200,7 +201,7 @@ const renderTodayBanner = (metrics) => {
     }).join('');
 };
 
-const getSavingsStatus = ({ budgetOverrun, savingsProjection, weeklySavingsTarget, weeklyRemaining }) => {
+const getSavingsStatus = ({ budgetOverrun, incidentalFromSavings, savingsProjection, weeklySavingsTarget, weeklyRemaining }) => {
     if (savingsProjection < 0) {
         return { tone: { ...TONES.over, label: 'Uang Saku Habis' }, text: 'Pengeluaran melebihi uang saku, tabungan minggu ini defisit.' };
     }
@@ -208,6 +209,12 @@ const getSavingsStatus = ({ budgetOverrun, savingsProjection, weeklySavingsTarge
         return {
             tone: { ...TONES.over, label: 'Offside' },
             text: `Melewati batas ${formatIDR(budgetOverrun)} dan memotong tabungan dari target ${formatIDR(weeklySavingsTarget)}.`
+        };
+    }
+    if (incidentalFromSavings > 0) {
+        return {
+            tone: { ...TONES.warn, label: 'Tabungan Terpakai' },
+            text: `Non-harian besar: ${formatIDR(incidentalFromSavings)} diambil dari tabungan, bukan dari jatah harian.`
         };
     }
     return {
@@ -228,10 +235,10 @@ const renderSavings = (metrics) => {
 
 const renderDashboard = () => {
     const metrics = calculateMetrics(state.transactions, state, state.workdays);
-    const weeklyTone = getTone(metrics.weeklySpent, metrics.weeklyBudget);
+    const weeklyTone = getTone(metrics.weeklyCounted, metrics.weeklyBudget);
     const dailyTone = getTone(metrics.dailySpent, metrics.dailyLimit);
     const weeklyPercent = metrics.weeklyBudget > 0
-        ? Math.min(Math.round((metrics.weeklySpent / metrics.weeklyBudget) * 100), 100)
+        ? Math.min(Math.round((metrics.weeklyCounted / metrics.weeklyBudget) * 100), 100)
         : 0;
     const dailyPercent = metrics.dailyLimit > 0 ? Math.round((metrics.dailySpent / metrics.dailyLimit) * 100) : 0;
 
@@ -241,6 +248,8 @@ const renderDashboard = () => {
     el.valWeeklySpent.textContent = formatIDR(metrics.weeklySpent);
     el.rowIncidental.hidden = !metrics.weeklyIncidental;
     el.valWeeklyIncidental.textContent = formatIDR(metrics.weeklyIncidental);
+    el.rowFromSavings.hidden = !metrics.incidentalFromSavings;
+    el.valFromSavings.textContent = formatIDR(metrics.incidentalFromSavings);
     setAmount(el.valWeeklyRemaining, metrics.weeklyRemaining, 'text-emerald-600');
     setBadge(el.badgeWeeklyStatus, weeklyTone);
     el.barWeeklyProgress.style.width = `${weeklyPercent}%`;
@@ -248,8 +257,8 @@ const renderDashboard = () => {
     el.valSpendLimit.textContent = metrics.isWorkday ? formatIDR(Math.max(metrics.spendLimit, 0)) : 'Libur budget';
 
     el.valDailyTarget.textContent = formatIDR(metrics.dailyTarget);
-    const poolLabel = metrics.weeklyIncidental
-        ? `(${formatIDR(metrics.weeklyBudget)} − ${formatIDR(metrics.weeklyIncidental)} non-harian)`
+    const poolLabel = metrics.incidentalAbsorbed
+        ? `(${formatIDR(metrics.weeklyBudget)} − ${formatIDR(metrics.incidentalAbsorbed)} non-harian)`
         : formatIDR(metrics.weeklyBudget);
     el.txtDailyTargetNote.textContent = metrics.isWorkday
         ? `${poolLabel} ÷ ${metrics.workdays.length} hari kerja`
@@ -579,6 +588,48 @@ const openTemplateModal = (template) => {
     openModal(el.modalTemplate);
 };
 
+const QUICK_SOURCES = { history: 'dari riwayat', keyword: 'dari kata kunci', default: 'kategori bawaan' };
+
+const quickHistory = () => [
+    ...[...state.transactions].sort((a, b) => b.date.localeCompare(a.date) || Number(b.id) - Number(a.id)),
+    ...state.templates
+];
+
+const parseQuick = () => parseQuickText(el.quickText.value, { history: quickHistory(), categories: CATEGORIES });
+
+const quickPreviewHtml = (parsed) => {
+    if (parsed.empty) return '';
+    if (parsed.error) return `<span class="quick-error">${escapeHtml(parsed.error)}</span>`;
+    const chip = (text, extra = '') => `<span class="quick-chip ${extra}">${escapeHtml(text)}</span>`;
+    return [
+        chip(parsed.title, 'is-title'),
+        chip(formatIDR(parsed.amount)),
+        chip(formatDate(parsed.date, { day: 'numeric', month: 'short' })),
+        `<span class="quick-chip" title="Kategori ${QUICK_SOURCES[parsed.categorySource]}">${escapeHtml(parsed.category)}</span>`,
+        parsed.type === 'weekly' ? chip('Non-Harian', 'is-weekly') : ''
+    ].join('');
+};
+
+const renderQuickPreview = () => {
+    el.quickPreview.innerHTML = quickPreviewHtml(parseQuick());
+};
+
+const addQuickTransaction = () => {
+    const parsed = parseQuick();
+    if (parsed.empty) return;
+    if (parsed.error) return showToast(parsed.error, 'error');
+
+    const id = Date.now().toString();
+    const when = parsed.date === toDateStr(new Date()) ? '' : ` (${formatDate(parsed.date, { day: 'numeric', month: 'short' })})`;
+    commit(setDoc(transactionRef(id), toTransactionData(parsed)), 'Gagal menambahkan transaksi');
+    showToast(`${parsed.title} ${formatIDR(parsed.amount)} ditambahkan${when}`, 'success', {
+        label: 'Urungkan',
+        onClick: () => commit(deleteDoc(transactionRef(id)), 'Gagal mengurungkan')
+    });
+    el.quickText.value = '';
+    renderQuickPreview();
+};
+
 const useTemplate = (template) => {
     const id = Date.now().toString();
     commit(setDoc(transactionRef(id), { ...toTransactionData(template), date: toDateStr(new Date()) }), 'Gagal menambahkan transaksi');
@@ -726,6 +777,13 @@ el.transactionList.addEventListener('click', (event) => {
 
 el.btnOpenAddModal.addEventListener('click', () => openTransactionModal());
 el.btnAddTemplate.addEventListener('click', () => openTemplateModal());
+
+el.quickText.addEventListener('input', renderQuickPreview);
+
+el.formQuick.addEventListener('submit', (event) => {
+    event.preventDefault();
+    addQuickTransaction();
+});
 
 el.btnDeleteTemplate.addEventListener('click', () => {
     const template = state.templates.find((item) => item.id === el.templateId.value);

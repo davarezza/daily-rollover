@@ -1,5 +1,5 @@
 import { formatIDR } from './format.js';
-import { addDays, getWeekRange, isDaily, normalizeWorkdays, parseDate, sumAmount, toDateStr } from './budget.js';
+import { addDays, getWeekRange, isDaily, normalizeWorkdays, parseDate, splitIncidental, sumAmount, toDateStr } from './budget.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -11,7 +11,7 @@ export const getDailySeries = (transactions, weeklyBudget, workdayIndexes, now =
     const { start, end } = getWeekRange(now);
     const monday = parseDate(start);
     const incidental = sumAmount(inRange(transactions, start, end).filter((tx) => !isDaily(tx)));
-    const target = Math.round(Math.max(weeklyBudget - incidental, 0) / workdays.length);
+    const target = Math.round((weeklyBudget - splitIncidental(weeklyBudget, incidental).absorbed) / workdays.length);
 
     return Array.from({ length: 7 }, (_, index) => {
         const date = toDateStr(addDays(monday, index));
@@ -94,7 +94,7 @@ const findRecurring = (transactions, currentMonday) => {
     return best ? { title: best.title, weeks: best.weeks.size } : null;
 };
 
-const buildTip = ({ items, total, share, perDayCut, average, recurring }, weeklyBudget) => {
+const buildTip = ({ items, share, perDayCut, fromSavings, average, total, recurring }) => {
     const percent = Math.round(share * 100);
     const cut = formatIDR(perDayCut);
     let tip;
@@ -102,13 +102,11 @@ const buildTip = ({ items, total, share, perDayCut, average, recurring }, weekly
         tip = average > 0
             ? `Belum ada pengeluaran non-harian minggu ini. Rata-rata ${formatIDR(average)} per minggu, sisakan ruang untuk keperluan insidental.`
             : 'Belum ada pengeluaran non-harian minggu ini, jatah harian masih utuh.';
-    } else if (total > weeklyBudget) {
-        tip = 'Non-harian melebihi batas mingguan sehingga jatah harian jadi Rp 0. Tunda pembelian yang tidak mendesak atau naikkan batas pengeluaran.';
-    } else if (share >= 0.4) {
-        tip = `Non-harian memakan ${percent}% batas minggu ini dan menurunkan jatah harian ${cut} per hari. Tunda yang tidak mendesak ke minggu depan.`;
+    } else if (fromSavings > 0) {
+        tip = `Non-harian besar: jatah harian hanya turun ${cut} per hari, sisanya ${formatIDR(fromSavings)} diambil dari tabungan. Tunda yang tidak mendesak bila ingin tabungan tetap aman.`;
     } else if (average > 0 && total > average * 1.5) {
         tip = `Lebih tinggi dari rata-rata ${formatIDR(average)} per minggu, jatah harian turun ${cut} per hari. Pastikan pengeluaran ini memang perlu.`;
-    } else if (share >= 0.25) {
+    } else if (share >= 0.2) {
         tip = `Cukup besar (${percent}% dari batas), jatah harian turun ${cut} per hari.`;
     } else {
         tip = `Masih ringan (${percent}% dari batas), jatah harian turun ${cut} per hari.`;
@@ -134,13 +132,15 @@ export const getIncidentalInsight = (transactions, weeklyBudget, workdayIndexes,
         return sumAmount(incidentalOf(transactions, toDateStr(weekStart), toDateStr(addDays(weekStart, 6))));
     }).reduce((sum, value) => sum + value, 0);
 
+    const { absorbed, fromSavings } = splitIncidental(weeklyBudget, total);
     const insight = {
         items,
         total,
         share: weeklyBudget > 0 ? total / weeklyBudget : 0,
-        perDayCut: Math.round(Math.min(total, weeklyBudget) / workdays.length),
+        perDayCut: Math.round(absorbed / workdays.length),
+        fromSavings,
         average: historyWeeks ? Math.round(previousTotal / historyWeeks) : null,
         recurring: findRecurring(transactions, monday)
     };
-    return { ...insight, tip: buildTip(insight, weeklyBudget) };
+    return { ...insight, tip: buildTip(insight) };
 };

@@ -784,3 +784,44 @@ input[type="date"] {
     margin-top: 0.125rem;
     color: #4f46e5;
 }
+
+.quick-preview {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    min-height: 1.5rem;
+    margin-top: 0.625rem;
+    font-size: 0.75rem;
+}
+
+.quick-preview:empty {
+    display: none;
+}
+
+.quick-chip {
+    padding: 0.125rem 0.5rem;
+    border-radius: 0.375rem;
+    background: var(--surface-alt);
+    color: var(--text);
+    font-weight: 500;
+}
+
+.quick-chip.is-title {
+    font-weight: 700;
+    color: var(--text-strong);
+}
+
+.quick-chip.is-weekly {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+[data-theme="dark"] .quick-chip.is-weekly {
+    background: rgba(245, 158, 11, 0.18);
+    color: #fcd34d;
+}
+
+.quick-error {
+    color: var(--bad-text);
+    font-weight: 500;
+}
